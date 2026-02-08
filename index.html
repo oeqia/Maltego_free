@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"/>
+  <title>Maltego free — OSINT и анализ связей</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.23.0/cytoscape.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #1a1a1a;
+      --text-sec: #555;
+      --border: #e5e5e5;
+      --card-bg: white;
+      --card-border: #eee;
+      --shadow: rgba(0,0,0,0.06);
+      --shadow-h: rgba(0,0,0,0.12);
+      --primary: #0066cc;
+      --primary-d: #0055aa;
+      --accent: #f8fbff;
+      --footer: #f8f9fa;
+      --modal: rgba(0,0,0,0.65);
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f1117;
+      --text: #e5e5e5;
+      --text-sec: #a0a0a0;
+      --border: #2a2f38;
+      --card-bg: #161b22;
+      --card-border: #2a2f38;
+      --shadow: rgba(0,0,0,0.5);
+      --shadow-h: rgba(0,0,0,0.7);
+      --primary: #4da3ff;
+      --primary-d: #3a8cff;
+      --accent: #0d1117;
+      --footer: #0d1117;
+      --modal: rgba(0,0,0,0.8);
+    }
+
+    * { margin:0; padding:0; box-sizing:border-box; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      margin: 0;
+      touch-action: pan-y; /* позволяет скроллить страницу вне графа */
+    }
+
+    #main-page, #graph-page {
+      transition: opacity 0.4s ease;
+    }
+
+    #graph-page {
+      display: none;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .container { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
+
+    header {
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      background: var(--bg);
+      z-index: 100;
+    }
+
+    nav { display: flex; justify-content: space-between; align-items: center; }
+
+    .logo { font-size: 26px; font-weight: 700; color: var(--primary); }
+
+    .nav-right { display: flex; align-items: center; gap: 16px; }
+
+    .btn {
+      background: var(--primary);
+      color: white;
+      padding: 10px 22px;
+      border-radius: 6px;
+      border: none;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn:hover { background: var(--primary-d); transform: translateY(-1px); }
+
+    .btn-outline { background: transparent; border: 1px solid var(--primary); color: var(--primary); }
+    .btn-outline:hover { background: var(--primary); color: white; }
+
+    .theme-toggle { background: none; border: none; font-size: 22px; cursor: pointer; }
+
+    .hero { padding: 100px 0 70px; text-align: center; background: linear-gradient(135deg, var(--accent), var(--bg)); }
+
+    .hero h1 { font-size: clamp(40px, 7vw, 64px); font-weight: 700; margin-bottom: 24px; }
+
+    .hero p { font-size: clamp(18px, 3vw, 24px); color: var(--text-sec); max-width: 720px; margin: 0 auto 40px; }
+
+    .features { padding: 70px 0; background: var(--accent); }
+
+    .section-title { text-align: center; font-size: 40px; font-weight: 700; margin-bottom: 48px; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; }
+
+    .card {
+      background: var(--card-bg);
+      border-radius: 12px;
+      padding: 32px;
+      border: 1px solid var(--card-border);
+      box-shadow: 0 4px 20px var(--shadow);
+      transition: all 0.25s;
+    }
+
+    .card:hover { transform: translateY(-6px); box-shadow: 0 12px 40px var(--shadow-h); }
+
+    .card h3 { color: var(--primary); margin-bottom: 16px; }
+
+    #cy-container {
+      width: 100%;
+      height: calc(100vh - 60px);
+      background: var(--card-bg);
+      touch-action: none;                /* ← блокирует скролл страницы внутри контейнера */
+      overscroll-behavior: contain;      /* ← убирает bounce-эффект */
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #cy { width: 100%; height: 100%; }
+
+    .graph-header {
+      padding: 12px 20px;
+      background: var(--card-bg);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .graph-controls {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .status { font-size: 14px; color: var(--text-sec); align-self: center; }
+    .status.active { color: #e67e22; font-weight: 500; }
+
+    footer { 
+      background: var(--footer); 
+      padding: 60px 0 40px; 
+      text-align: center; 
+      color: var(--text-sec); 
+      border-top: 1px solid var(--border); 
+    }
+
+    .footer-links {
+      margin: 20px 0;
+      font-size: 14px;
+    }
+
+    .footer-links a {
+      color: var(--primary);
+      text-decoration: none;
+      margin: 0 12px;
+    }
+
+    .footer-links a:hover {
+      text-decoration: underline;
+    }
+
+    .about-me { 
+      margin-top: 24px; 
+      font-size: 15px; 
+      max-width: 700px; 
+      margin-left: auto; 
+      margin-right: auto; 
+      line-height: 1.7; 
+      opacity: 0.9; 
+    }
+
+    .about-me a { color: var(--primary); text-decoration: none; }
+    .about-me a:hover { text-decoration: underline; }
+
+    .modal { display: none; position: fixed; inset: 0; background: var(--modal); z-index: 200; align-items: center; justify-content: center; }
+
+    .modal-content {
+      background: var(--card-bg);
+      padding: 28px;
+      border-radius: 10px;
+      width: 90%;
+      max-width: 500px;
+      box-shadow: 0 10px 40px var(--shadow);
+      position: relative;
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+
+    .close { position: absolute; top: 10px; right: 16px; font-size: 28px; cursor: pointer; color: var(--text-sec); }
+    .close:hover { color: var(--text); }
+
+    .form-group { margin-bottom: 20px; }
+    .form-group label { display: block; margin-bottom: 8px; font-weight: 500; }
+    .form-group input { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+
+    .error { color: #e74c3c; font-size: 14px; margin-top: 6px; display: none; }
+
+    @media (max-width: 768px) {
+      .hero { padding: 70px 0 50px; }
+      .graph-header { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Главная страница -->
+  <div id="main-page">
+    <header>
+      <div class="container">
+        <nav>
+          <div class="logo">Maltego free</div>
+          <div class="nav-right">
+            <button class="theme-toggle" title="Сменить тему">☀️</button>
+            <button id="authButton" class="btn" onclick="openLoginModal()">Войти</button>
+          </div>
+        </nav>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="container">
+        <h1>Ускоряем расследования<br>с часов до минут</h1>
+        <p>Maltego free — бесплатная платформа для OSINT и визуального анализа связей</p>
+        <div style="display:flex; gap:20px; justify-content:center; flex-wrap:wrap; margin-top:32px;">
+          <button class="btn" onclick="startGraph()">Начать работу</button>
+          <button class="btn btn-outline" onclick="document.getElementById('features').scrollIntoView({behavior:'smooth'})">Возможности</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="features" id="features">
+      <div class="container">
+        <h2 class="section-title">Возможности Maltego free</h2>
+        <div class="grid">
+          <div class="card">
+            <h3>Визуальный граф связей</h3>
+            <p>Создавайте узлы, добавляйте подписи, соединяйте сущности стрелками. Узлы перетаскиваются, зум и пан пальцами.</p>
+          </div>
+          <div class="card">
+            <h3>Простой OSINT-инструмент</h3>
+            <p>Идеально для начинающих: анализ email, телефонов, доменов, людей и их связей.</p>
+          </div>
+          <div class="card">
+            <h3>Работает в браузере</h3>
+            <p>Ничего не нужно устанавливать — открывается на телефоне, планшете и компьютере.</p>
+          </div>
+          <div class="card">
+            <h3>Экспорт результатов</h3>
+            <p>Сохраняйте графы в JSON и PNG (после входа).</p>
+          </div>
+          <div class="card">
+            <h3>Полностью бесплатно</h3>
+            <p>Без рекламы, без подписок, без ограничений.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div class="container">
+        <p>© 2026 Maltego free — экспериментальный проект для обучения</p>
+
+        <div class="footer-links">
+          <a href="#" onclick="showTerms()">Условия использования</a> • 
+          <a href="#" onclick="showCopyright()">Авторские права</a>
+        </div>
+
+        <div class="about-me">
+          Привет, я oeqia, мне 13 лет. Я изучаю HTML и python уже как второй год. Это мой сайт вдохновленный по осинт тематике. Я мирный, сделал сайт чисто по своему интересу. Написал его я за один день. Сайт будет обновляться и обновляться. Версия: 1.0.0. Тг для связи: <a href="https://t.me/oeqiaa" target="_blank">t.me/oeqiaa</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Редактор графа -->
+  <div id="graph-page">
+    <header class="graph-header">
+      <div class="logo">Maltego free — Граф</div>
+      <div class="graph-controls">
+        <button class="btn" onclick="addNode()">+ Узел</button>
+        <button id="connectBtn" class="btn btn-outline" onclick="toggleConnectMode()">Связать</button>
+        <span id="connectStatus" class="status"></span>
+        <button class="btn" onclick="loadExampleGraph()">Пример</button>
+        <button class="btn btn-outline" onclick="clearGraph()">Очистить</button>
+        <button class="btn btn-outline" onclick="deleteSavedGraph()">Удалить граф</button>
+        <button id="exportJsonBtn" class="btn" onclick="exportToJson()" disabled>JSON</button>
+        <button id="exportPngBtn" class="btn" onclick="exportToPng()" disabled>PNG</button>
+        <button class="theme-toggle" title="Сменить тему">☀️</button>
+        <button class="btn btn-outline" onclick="backToMain()">Вернуться на главную</button>
+      </div>
+    </header>
+
+    <div id="cy-container">
+      <div id="cy"></div>
+    </div>
+  </div>
+
+  <!-- Модальные окна -->
+  <div id="registerModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeModal('registerModal')">×</span>
+      <h2>Регистрация</h2>
+      <form id="registerForm">
+        <div class="form-group">
+          <label>Никнейм</label>
+          <input type="text" id="regUsername" required minlength="3">
+          <div id="regUsernameError" class="error">Занят</div>
+        </div>
+        <div class="form-group">
+          <label>Пароль</label>
+          <input type="password" id="regPassword" required minlength="4">
+        </div>
+        <div class="form-group">
+          <label>Повтори пароль</label>
+          <input type="password" id="regPassword2" required>
+          <div id="regPassError" class="error">Не совпадают</div>
+        </div>
+        <button type="submit" class="btn">Зарегистрироваться</button>
+      </form>
+      <p style="margin-top:16px;text-align:center;">Есть аккаунт? <a href="#" onclick="switchToLogin()">Войти</a></p>
+    </div>
+  </div>
+
+  <div id="loginModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeModal('loginModal')">×</span>
+      <h2>Вход</h2>
+      <form id="loginForm">
+        <div class="form-group">
+          <label>Никнейм</label>
+          <input type="text" id="loginUsername" required>
+        </div>
+        <div class="form-group">
+          <label>Пароль</label>
+          <input type="password" id="loginPassword" required>
+          <div id="loginError" class="error">Неверные данные</div>
+        </div>
+        <button type="submit" class="btn">Войти</button>
+      </form>
+      <p style="margin-top:16px;text-align:center;">Нет аккаунта? <a href="#" onclick="switchToRegister()">Регистрация</a></p>
+    </div>
+  </div>
+
+  <!-- Условия и авторские права -->
+  <div id="termsModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeModal('termsModal')">×</span>
+      <h2>Условия использования</h2>
+      <p>Этот сайт создан исключительно в образовательных и развлекательных целях. Все данные, которые вы вводите, хранятся только в вашем браузере (localStorage) и никуда не передаются.</p>
+      <p>Вы используете сайт на свой страх и риск. Автор не несёт ответственности за любой ущерб, который может возникнуть от использования сайта.</p>
+      <p>Запрещено использовать сайт для незаконной деятельности, включая, но не ограничиваясь: хакинг, преследование, сбор личных данных без согласия.</p>
+      <p>Сайт может содержать ошибки — это учебный проект. Обновления будут выходить по мере возможности.</p>
+      <p>Дата вступления в силу: февраль 2026 г.</p>
+    </div>
+  </div>
+
+  <div id="copyrightModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeModal('copyrightModal')">×</span>
+      <h2>Авторские права</h2>
+      <p>© 2026 oeqia. Все права защищены.</p>
+      <p>Этот сайт является личным проектом. Дизайн, код и идея принадлежат автору (oeqia).</p>
+      <p>Запрещено копирование, распространение или коммерческое использование без письменного разрешения автора.</p>
+      <p>Использование библиотеки Cytoscape.js осуществляется в соответствии с лицензией MIT.</p>
+      <p>Шрифт Inter — лицензия SIL Open Font License.</p>
+      <p>Контакт для вопросов: t.me/oeqiaa</p>
+    </div>
+  </div>
+
+  <script>
+    // Тема
+    const toggles = document.querySelectorAll('.theme-toggle');
+    const html = document.documentElement;
+    let theme = localStorage.getItem('theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    html.setAttribute('data-theme', theme);
+    toggles.forEach(t => t.textContent = theme === 'dark' ? '☀️' : '🌙');
+
+    toggles.forEach(t => {
+      t.onclick = () => {
+        theme = theme === 'dark' ? 'light' : 'dark';
+        html.setAttribute('data-theme', theme);
+        localStorage.setItem('theme', theme);
+        toggles.forEach(btn => btn.textContent = theme === 'dark' ? '☀️' : '🌙');
+        if (cy) cy.style(getStyle());
+      };
+    });
+
+    // Переключение страниц
+    function startGraph() {
+      document.getElementById('main-page').style.display = 'none';
+      document.getElementById('graph-page').style.display = 'block';
+      initCy();
+      loadSavedGraph();
+      checkAuthGraph();
+    }
+
+    function backToMain() {
+      saveGraph();
+      document.getElementById('graph-page').style.display = 'none';
+      document.getElementById('main-page').style.display = 'block';
+      if (cy) cy.destroy();
+      cy = null;
+    }
+
+    // Сохранение и загрузка графа
+    function saveGraph() {
+      if (!cy || document.getElementById('graph-page').style.display === 'none') return;
+      const elements = cy.json().elements;
+      localStorage.setItem('savedGraph', JSON.stringify(elements));
+    }
+
+    function loadSavedGraph() {
+      const saved = localStorage.getItem('savedGraph');
+      if (saved && cy) {
+        const elements = JSON.parse(saved);
+        cy.elements().remove();
+        cy.add(elements);
+        cy.nodes().grabify();
+        cy.layout({ name: 'preset', animate: false }).run();
+      }
+    }
+
+    // Граф
+    let cy = null;
+    let connectMode = false;
+    let firstNode = null;
+    let currentUser = localStorage.getItem('loggedInUser');
+
+    function initCy() {
+      if (cy) cy.destroy();
+
+      cy = cytoscape({
+        container: document.getElementById('cy'),
+        elements: [],
+        style: getStyle(),
+        layout: { name: 'preset' },
+        wheelSensitivity: 0.4,
+        zoomingEnabled: true,
+        panningEnabled: true,
+        userZoomingEnabled: true,
+        userPanningEnabled: true,
+        motionBlur: true,
+        textureOnViewport: true
+      });
+
+      cy.nodes().grabify();
+
+      cy.on('dbltap', 'node', e => {
+        const node = e.target;
+        const currentLabel = node.data('label') || '';
+        const newLabel = prompt("Изменить текст узла:", currentLabel);
+        if (newLabel !== null) {
+          node.data('label', newLabel.trim() || 'Без имени');
+        }
+      });
+
+      cy.on('tap', 'node', e => {
+        if (connectMode) handleConnect(e.target);
+      });
+
+      // Блокировка скролла страницы только внутри контейнера графа
+      const container = document.getElementById('cy-container');
+      let isTouchingGraph = false;
+
+      container.addEventListener('touchstart', e => {
+        isTouchingGraph = true;
+      }, { passive: true });
+
+      container.addEventListener('touchmove', e => {
+        if (isTouchingGraph) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+
+      container.addEventListener('touchend', e => {
+        isTouchingGraph = false;
+      }, { passive: true });
+
+      container.addEventListener('touchcancel', e => {
+        isTouchingGraph = false;
+      }, { passive: true });
+    }
+
+    function getStyle() {
+      const dark = html.getAttribute('data-theme') === 'dark';
+      return [
+        {
+          selector: 'node',
+          style: {
+            'background-color': dark ? '#5dade2' : '#3498db',
+            'label': 'data(label)',
+            'color': dark ? '#f0f0f0' : '#111',
+            'text-valign': 'top',
+            'text-margin-y': -8,
+            'text-outline-color': dark ? '#000' : '#fff',
+            'text-outline-width': 3,
+            'font-size': 13,
+            'width': 44,
+            'height': 44
+          }
+        },
+        {
+          selector: 'edge',
+          style: {
+            'width': 2,
+            'line-color': dark ? '#666' : '#aaa',
+            'curve-style': 'bezier'
+          }
+        }
+      ];
+    }
+
+    function addNode() {
+      if (!cy) return;
+      const label = prompt("Текст узла:", "Новый");
+      if (label === null) return;
+      const id = 'n' + Date.now();
+      const node = cy.add({ group: 'nodes', data: { id, label: label || '?' } });
+      node.grabify();
+      const w = cy.width(), h = cy.height();
+      node.position({ x: w/2 + (Math.random()-0.5)*400, y: h/2 + (Math.random()-0.5)*300 });
+    }
+
+    function toggleConnectMode() {
+      connectMode = !connectMode;
+      firstNode = null;
+      const status = document.getElementById('connectStatus');
+      const btn = document.getElementById('connectBtn');
+      if (connectMode) {
+        status.textContent = "Первый узел...";
+        btn.textContent = "Отмена";
+      } else {
+        status.textContent = "";
+        btn.textContent = "Связать";
+      }
+    }
+
+    function handleConnect(node) {
+      if (!firstNode) {
+        firstNode = node;
+        document.getElementById('connectStatus').textContent = "Второй узел...";
+      } else {
+        if (firstNode !== node) {
+          cy.add({ group: 'edges', data: { source: firstNode.id(), target: node.id() } });
+        }
+        toggleConnectMode();
+      }
+    }
+
+    function clearGraph() {
+      if (cy) cy.elements().remove();
+      if (connectMode) toggleConnectMode();
+      localStorage.removeItem('savedGraph');
+    }
+
+    function deleteSavedGraph() {
+      if (confirm("Удалить весь граф и сохранённые данные?")) {
+        clearGraph();
+        localStorage.removeItem('savedGraph');
+        alert("Граф полностью удалён");
+      }
+    }
+
+    function loadExampleGraph() {
+      clearGraph();
+      cy.add([
+        { group:'nodes', data:{id:'a', label:'Человек'} },
+        { group:'nodes', data:{id:'b', label:'Почта'} },
+        { group:'nodes', data:{id:'c', label:'Телефон'} },
+        { group:'edges', data:{source:'a', target:'b'} },
+        { group:'edges', data:{source:'a', target:'c'} }
+      ]);
+      cy.nodes().grabify();
+      cy.layout({name:'cose', animate:true}).run();
+    }
+
+    function exportToJson() {
+      if (!currentUser) return alert('Войди на главной странице');
+      const data = cy.json().elements;
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `graph-\( {currentUser}- \){Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function exportToPng() {
+      if (!currentUser) return alert('Войди на главной странице');
+      const png = cy.png({
+        full: true,
+        bg: 'transparent',
+        scale: 1,
+        padding: 80
+      });
+      const a = document.createElement('a');
+      a.href = png;
+      a.download = `graph-\( {currentUser}- \){Date.now()}.png`;
+      a.click();
+    }
+
+    function checkAuthGraph() {
+      currentUser = localStorage.getItem('loggedInUser');
+      const jBtn = document.getElementById('exportJsonBtn');
+      const pngBtn = document.getElementById('exportPngBtn');
+      if (currentUser) {
+        jBtn.disabled = false;
+        pngBtn.disabled = false;
+      } else {
+        jBtn.disabled = true;
+        pngBtn.disabled = true;
+      }
+    }
+
+    function showTerms() {
+      document.getElementById('termsModal').style.display = 'flex';
+    }
+
+    function showCopyright() {
+      document.getElementById('copyrightModal').style.display = 'flex';
+    }
+
+    function openLoginModal() { document.getElementById('loginModal').style.display = 'flex'; }
+    function openRegisterModal() { document.getElementById('registerModal').style.display = 'flex'; }
+    function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+    function switchToLogin() { closeModal('registerModal'); openLoginModal(); }
+    function switchToRegister() { closeModal('loginModal'); openRegisterModal(); }
+
+    document.getElementById('registerForm').onsubmit = e => {
+      e.preventDefault();
+      const u = document.getElementById('regUsername').value.trim();
+      const p1 = document.getElementById('regPassword').value;
+      const p2 = document.getElementById('regPassword2').value;
+      const users = JSON.parse(localStorage.getItem('users') || '{}');
+      if (users[u]) return document.getElementById('regUsernameError').style.display = 'block';
+      if (p1 !== p2) return document.getElementById('regPassError').style.display = 'block';
+      users[u] = p1;
+      localStorage.setItem('users', JSON.stringify(users));
+      localStorage.setItem('loggedInUser', u);
+      alert('Готово! Ты вошёл.');
+      closeModal('registerModal');
+      checkAuthGraph();
+    };
+
+    document.getElementById('loginForm').onsubmit = e => {
+      e.preventDefault();
+      const u = document.getElementById('loginUsername').value.trim();
+      const p = document.getElementById('loginPassword').value;
+      const users = JSON.parse(localStorage.getItem('users') || '{}');
+      if (users[u] && users[u] === p) {
+        localStorage.setItem('loggedInUser', u);
+        alert('Вход выполнен');
+        closeModal('loginModal');
+        checkAuthGraph();
+      } else {
+        document.getElementById('loginError').style.display = 'block';
+      }
+    };
+
+    window.onclick = e => {
+      if (e.target.classList.contains('modal')) e.target.style.display = 'none';
+    };
+
+    window.addEventListener('beforeunload', saveGraph);
+    window.addEventListener('pagehide', saveGraph);
+
+    function saveGraph() {
+      if (cy && document.getElementById('graph-page').style.display !== 'none') {
+        const elements = cy.json().elements;
+        localStorage.setItem('savedGraph', JSON.stringify(elements));
+      }
+    }
+  </script>
+</body>
+</html>
